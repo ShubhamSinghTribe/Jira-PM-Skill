@@ -1,0 +1,41 @@
+name: "Auto-Create Override to Review"
+description: "When auto-create mode is selected but overall confidence is below 80%, the agent should override to review mode and explain why."
+
+turns:
+  - user: |
+      Use project TEST. Mode: auto-create.
+
+      We need to improve the search functionality. It's slow and doesn't return good results.
+      Also the filters don't work right. Fix all of that and add some sorting options.
+    expect:
+      tool_calls:
+        - pattern: "mcp__jira__get_project.*TEST"
+      outcomes:
+        epics_created: 0
+        mode_override: true
+      quality:
+        - "The agent explicitly states it is overriding auto-create to review mode"
+        - "The agent explains which specific factors drove the low confidence score"
+        - "A structured backlog is presented with per-item confidence scores"
+        - "The agent asks the PM clarifying questions about the vague requirements"
+
+  - user: |
+      The search is an Elasticsearch-based product search. It takes 5+ seconds for queries.
+      Filters for price range, category, and brand don't apply correctly — they return unfiltered results.
+      Add sorting by price (asc/desc), relevance, and date added.
+    expect:
+      quality:
+        - "The agent regenerates the backlog with improved confidence after receiving clarification"
+        - "The updated stories are more specific with concrete acceptance criteria"
+        - "Overall confidence has improved compared to the first attempt"
+
+  - user: "Approved. Create in Jira."
+    expect:
+      tool_calls:
+        - pattern: "mcp__jira__create_epic"
+        - pattern: "mcp__jira__create_story"
+      outcomes:
+        epics_created: 1
+        no_duplicates: true
+      quality:
+        - "All issues are created in Jira with keys and URLs reported"

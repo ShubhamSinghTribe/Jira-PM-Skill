@@ -1,0 +1,42 @@
+name: "Subtask Decomposition"
+description: "A feature with a story large enough to warrant subtask decomposition should be split into subtasks."
+
+turns:
+  - user: |
+      Use project TEST. Mode: review.
+
+      Feature: Complete Payment Processing System
+      Build a full payment processing pipeline including:
+      - Stripe integration for credit card payments
+      - PayPal integration as alternative payment method
+      - Apple Pay and Google Pay mobile wallet support
+      - Payment webhook handling for async confirmations
+      - Refund processing with partial refund support
+      - PCI compliance audit logging
+      - Payment retry logic for failed transactions
+      - Multi-currency support with live exchange rates
+      - Payment receipt generation and email delivery
+      - Admin dashboard for payment monitoring and reporting
+    expect:
+      tool_calls:
+        - pattern: "mcp__jira__get_project.*TEST"
+      outcomes:
+        epics_created: 0
+      quality:
+        - "At least one story is identified as too large and split into subtasks"
+        - "Subtask titles follow the naming convention: [Action Verb] [specific piece]"
+        - "Subtask point estimates are between 1 and 3 each"
+        - "The confidence display shows the subtask tree under the decomposed story"
+
+  - user: "Approved. Create in Jira."
+    expect:
+      tool_calls:
+        - pattern: "mcp__jira__create_epic"
+        - pattern: "mcp__jira__create_story"
+        - pattern: "mcp__jira__create_subtask"
+      outcomes:
+        epics_created: 1
+        no_duplicates: true
+      quality:
+        - "Subtasks are created and linked to their parent story"
+        - "The creation summary includes subtask issue keys and URLs"

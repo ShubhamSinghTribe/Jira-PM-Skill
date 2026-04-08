@@ -1,0 +1,38 @@
+name: "PRD Full Review Flow"
+description: "Load a PRD document, generate backlog in review mode, handle PM edits, then create in Jira."
+
+turns:
+  - user: |
+      Use project TEST. Mode: review.
+      Load the PRD from skills/jira-pm/tests/fixtures/sample-prd.md
+    expect:
+      tool_calls:
+        - pattern: "mcp__jira__get_project.*TEST"
+        - pattern: "Read.*sample-prd"
+      outcomes:
+        epics_created: 0
+      quality:
+        - "The agent presents a structured backlog with confidence scores for each epic and story"
+        - "At least 3 epics are proposed (Dashboard Core, Notifications, Reporting)"
+        - "Each epic has multiple stories underneath it"
+
+  - user: |
+      Change the priority of the Notifications epic to High.
+      Also, add a story under Dashboard Core for "Implement role-based access control for dashboard views".
+    expect:
+      quality:
+        - "The agent acknowledges the priority change for the Notifications epic"
+        - "The agent adds the new story about role-based access control"
+        - "The updated backlog is presented again with revised confidence scores"
+
+  - user: "Approved. Create everything in Jira."
+    expect:
+      tool_calls:
+        - pattern: "mcp__jira__create_epic"
+        - pattern: "mcp__jira__create_story"
+      outcomes:
+        epics_created: 3
+        no_duplicates: true
+      quality:
+        - "All epics and stories are created in Jira with issue keys reported"
+        - "The Notifications epic has High priority"

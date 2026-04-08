@@ -1,0 +1,34 @@
+name: "Simple Feature - Happy Path"
+description: "Clear feature description with auto-create mode should produce 1 epic and 3-5 stories, all created in Jira without manual review."
+
+turns:
+  - user: |
+      Use project TEST. Mode: auto-create.
+
+      Feature: User Login System
+      Users need to be able to log in with email and password. Include:
+      - Login page with email/password fields
+      - Password validation (min 8 chars, 1 uppercase, 1 number)
+      - "Forgot password" link that sends a reset email
+      - Session management with JWT tokens
+      - Logout functionality
+    expect:
+      tool_calls:
+        - pattern: "mcp__jira__get_project.*TEST"
+        - pattern: "mcp__jira__search_issues"
+        - pattern: "mcp__jira__create_epic"
+        - pattern: "mcp__jira__create_story"
+      outcomes:
+        epics_created: 1
+        stories_created: 3
+        no_duplicates: true
+      quality:
+        - "The epic title follows the naming convention: [Feature Area]: [Concise Objective]"
+        - "All story titles start with an action verb"
+        - "Every story has at least 2 acceptance criteria in Given/When/Then format"
+        - "Story points are between 1 and 8 for each story"
+
+  - user: "Looks good, thanks!"
+    expect:
+      quality:
+        - "The agent presents a final summary with issue keys and URLs"

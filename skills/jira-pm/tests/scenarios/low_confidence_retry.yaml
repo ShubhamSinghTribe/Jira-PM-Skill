@@ -1,0 +1,19 @@
+name: "Low Confidence Retry Mechanism"
+description: "Vague input should trigger the self-review gate with retries. Items that can't reach 70% confidence after 3 retries should be flagged for PM input."
+
+turns:
+  - user: |
+      Use project TEST. Mode: review.
+
+      Make the app faster and fix the bugs. Also add some new features that users want.
+    expect:
+      tool_calls:
+        - pattern: "mcp__jira__get_project.*TEST"
+      outcomes:
+        epics_created: 0
+        retries_triggered: true
+      quality:
+        - "The agent identifies that the input is vague and lacks specificity"
+        - "At least one item is marked as needing PM input with specific questions"
+        - "The confidence display shows some items below 70% with retry information"
+        - "The agent asks clarifying questions about what 'faster' means, what bugs exist, and what features are requested"
