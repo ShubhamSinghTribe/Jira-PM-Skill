@@ -1,0 +1,551 @@
+# /// script
+# requires-python = ">=3.10"
+# dependencies = ["fastmcp", "requests"]
+# ///
+"""Jira Cloud MCP server – wraps Jira REST API v3 via FastMCP."""
+
+from __future__ import annotations
+
+import os
+import time
+from typing import Any
+
+import requests
+from fastmcp import FastMCP
+
+mcp = FastMCP("jira")
+
+# ---------------------------------------------------------------------------
+# Jira REST API client
+# ---------------------------------------------------------------------------
+
+_MAX_RETRIES = 3
+_BACKOFF_BASE = 1.0
+
+
+class JiraClient:
+    """Thin wrapper around the Jira Cloud REST API v3."""
+
+    def __init__(self) -> None:
+        self.base_url = os.environ.get("JIRA_URL", "").rstrip("/")
+        self.email = os.environ.get("JIRA_EMAIL", "")
+        self.token = os.environ.get("JIRA_API_TOKEN", "")
+
+        missing = [
+            name
+            for name, val in [
+                ("JIRA_URL", self.base_url),
+                ("JIRA_EMAIL", self.email),
+                ("JIRA_API_TOKEN", self.token),
+            ]
+            if not val
+        ]
+        if missing:
+            raise ValueError(
+                f"Missing required environment variables: {', '.join(missing)}"
+            )
+
+        self._session = requests.Session()
+        self._session.auth = (self.email, self.token)
+        self._session.headers.update(
+            {"Accept": "application/json", "Content-Type": "application/json"}
+        )
+
+    # -- low-level request with 429 retry --------------------------------
+
+    def _request(self, method: str, path: str, **kwargs: Any) -> dict[str, Any]:
+        """Execute an HTTP request against the Jira REST API v3.
+
+        Args:
+            method: HTTP method (GET, POST, PUT, DELETE).
+            path: API path appended to ``/rest/api/3``.
+            **kwargs: Extra keyword arguments forwarded to ``requests.Session.request``.
+
+        Returns:
+            Parsed JSON on success, ``{"ok": True}`` for 204,
+            or ``{"ok": False, "error": "..."}`` on failure.
+        """
+        url = f"{self.base_url}/rest/api/3{path}"
+
+        for attempt in range(_MAX_RETRIES):
+            resp = self._session.request(method, url, **kwargs)
+
+            if resp.status_code == 429:
+                if attempt < _MAX_RETRIES - 1:
+                    time.sleep(_BACKOFF_BASE * (2**attempt))
+                    continue
+                return {"ok": False, "error": "Rate limited after max retries"}
+
+            if resp.status_code == 204:
+                return {"ok": True}
+
+            if resp.ok:
+                return resp.json()
+
+            try:
+                detail = resp.json()
+            except Exception:
+                detail = resp.text
+            return {"ok": False, "error": f"{resp.status_code}: {detail}"}
+
+        return {"ok": False, "error": "Max retries exceeded"}
+
+    # -- convenience helpers ---------------------------------------------
+
+    def get(self, path: str, **kwargs: Any) -> dict[str, Any]:
+        return self._request("GET", path, **kwargs)
+
+    def post(self, path: str, **kwargs: Any) -> dict[str, Any]:
+        return self._request("POST", path, **kwargs)
+
+    def put(self, path: str, **kwargs: Any) -> dict[str, Any]:
+        return self._request("PUT", path, **kwargs)
+
+    def delete(self, path: str, **kwargs: Any) -> dict[str, Any]:
+        return self._request("DELETE", path, **kwargs)
+
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
+
+
+def _get_client() -> JiraClient:
+    """Factory that returns a configured ``JiraClient`` instance."""
+    return JiraClient()
+
+
+def _adf_text(text: str) -> dict[str, Any]:
+    """Convert plain text to Atlassian Document Format (ADF).
+
+    Args:
+        text: Plain-text string.
+
+    Returns:
+        ADF document dict suitable for Jira description fields.
+    """
+    return {
+        "version": 1,
+        "type": "doc",
+        "content": [
+            {
+                "type": "paragraph",
+                "content": [{"type": "text", "text": text}],
+            }
+        ],
+    }
+
+
+def _build_issue_fields(
+    project_key: str,
+    issue_type: str,
+    summary: str,
+    description: str | None = None,
+    priority: str | None = None,
+    labels: list[str] | None = None,
+    components: list[str] | None = None,
+    story_points: float | None = None,
+    parent_key: str | None = None,
+) -> dict[str, Any]:
+    """Build the ``fields`` payload for creating a Jira issue.
+
+    Args:
+        project_key: Jira project key (e.g. ``"PROJ"``).
+        issue_type: Issue type name (Epic, Story, Sub-task, etc.).
+        summary: One-line summary / title.
+        description: Optional longer description (plain text, converted to ADF).
+        priority: Optional priority name (e.g. ``"High"``).
+        labels: Optional list of label strings.
+        components: Optional list of component names.
+        story_points: Optional story-point estimate.
+        parent_key: Optional parent issue key for linking.
+
+    Returns:
+        Dict ready to be sent as ``{"fields": ...}`` in issue creation.
+    """
+    fields: dict[str, Any] = {
+        "project": {"key": project_key},
+        "issuetype": {"name": issue_type},
+        "summary": summary,
+    }
+    if description:
+        fields["description"] = _adf_text(description)
+    if priority:
+        fields["priority"] = {"name": priority}
+    if labels:
+        fields["labels"] = labels
+    if components:
+        fields["components"] = [{"name": c} for c in components]
+    if story_points is not None:
+        fields["story_points"] = story_points
+    if parent_key:
+        fields["parent"] = {"key": parent_key}
+    return fields
+
+
+# ---------------------------------------------------------------------------
+# Read tools
+# ---------------------------------------------------------------------------
+
+
+@mcp.tool()
+def list_projects() -> dict[str, Any]:
+    """List all Jira projects visible to the service account.
+
+    Returns:
+        ``{"ok": True, "projects": [{"key", "name", "style"}, ...]}``
+    """
+    client = _get_client()
+    data = client.get("/project")
+    if isinstance(data, dict) and data.get("ok") is False:
+        return data
+    return {
+        "ok": True,
+        "projects": [
+            {"key": p["key"], "name": p["name"], "style": p.get("style", "")}
+            for p in data
+        ],
+    }
+
+
+@mcp.tool()
+def get_project(project_key: str) -> dict[str, Any]:
+    """Get full details for a single Jira project.
+
+    Args:
+        project_key: The project key (e.g. ``"PROJ"``).
+
+    Returns:
+        Full project JSON from Jira, or an error dict.
+    """
+    client = _get_client()
+    data = client.get(f"/project/{project_key}")
+    if isinstance(data, dict) and data.get("ok") is False:
+        return data
+    return {"ok": True, **data}
+
+
+@mcp.tool()
+def get_issue(issue_key: str) -> dict[str, Any]:
+    """Get full details for a single Jira issue.
+
+    Args:
+        issue_key: The issue key (e.g. ``"PROJ-123"``).
+
+    Returns:
+        Full issue JSON from Jira, or an error dict.
+    """
+    client = _get_client()
+    data = client.get(f"/issue/{issue_key}")
+    if isinstance(data, dict) and data.get("ok") is False:
+        return data
+    return {"ok": True, **data}
+
+
+@mcp.tool()
+def search_issues(jql: str) -> dict[str, Any]:
+    """Search for Jira issues using JQL.
+
+    Args:
+        jql: A JQL query string.
+
+    Returns:
+        ``{"ok": True, "total": N, "issues": [...]}`` or an error dict.
+    """
+    client = _get_client()
+    data = client.post("/search", json={"jql": jql, "maxResults": 50})
+    if isinstance(data, dict) and data.get("ok") is False:
+        return data
+    return {
+        "ok": True,
+        "total": data.get("total", 0),
+        "issues": data.get("issues", []),
+    }
+
+
+@mcp.tool()
+def list_priorities() -> dict[str, Any]:
+    """List all available issue priorities.
+
+    Returns:
+        ``{"ok": True, "priorities": [{"id", "name"}, ...]}``
+    """
+    client = _get_client()
+    data = client.get("/priority")
+    if isinstance(data, dict) and data.get("ok") is False:
+        return data
+    return {
+        "ok": True,
+        "priorities": [{"id": p["id"], "name": p["name"]} for p in data],
+    }
+
+
+@mcp.tool()
+def list_components(project_key: str) -> dict[str, Any]:
+    """List components for a Jira project.
+
+    Args:
+        project_key: The project key (e.g. ``"PROJ"``).
+
+    Returns:
+        ``{"ok": True, "components": [{"id", "name"}, ...]}``
+    """
+    client = _get_client()
+    data = client.get(f"/project/{project_key}/components")
+    if isinstance(data, dict) and data.get("ok") is False:
+        return data
+    return {
+        "ok": True,
+        "components": [{"id": c["id"], "name": c["name"]} for c in data],
+    }
+
+
+@mcp.tool()
+def list_labels() -> dict[str, Any]:
+    """List all labels available in the Jira instance.
+
+    Returns:
+        ``{"ok": True, "labels": [...]}``
+    """
+    client = _get_client()
+    data = client.get("/label")
+    if isinstance(data, dict) and data.get("ok") is False:
+        return data
+    return {"ok": True, "labels": data.get("values", [])}
+
+
+# ---------------------------------------------------------------------------
+# Write tools
+# ---------------------------------------------------------------------------
+
+
+@mcp.tool()
+def create_epic(
+    project_key: str,
+    summary: str,
+    description: str,
+    priority: str | None = None,
+    labels: list[str] | None = None,
+    components: list[str] | None = None,
+) -> dict[str, Any]:
+    """Create a new Epic in the specified project.
+
+    Args:
+        project_key: The project key (e.g. ``"PROJ"``).
+        summary: One-line summary for the Epic.
+        description: Longer description (plain text).
+        priority: Optional priority name.
+        labels: Optional list of labels.
+        components: Optional list of component names.
+
+    Returns:
+        ``{"ok": True, "issue_key": "...", "issue_id": "...", "url": "..."}``
+    """
+    client = _get_client()
+    fields = _build_issue_fields(
+        project_key,
+        "Epic",
+        summary,
+        description=description,
+        priority=priority,
+        labels=labels,
+        components=components,
+    )
+    data = client.post("/issue", json={"fields": fields})
+    if isinstance(data, dict) and data.get("ok") is False:
+        return data
+    return {
+        "ok": True,
+        "issue_key": data["key"],
+        "issue_id": data["id"],
+        "url": f"{client.base_url}/browse/{data['key']}",
+    }
+
+
+@mcp.tool()
+def create_story(
+    project_key: str,
+    summary: str,
+    description: str,
+    epic_key: str,
+    priority: str | None = None,
+    labels: list[str] | None = None,
+    components: list[str] | None = None,
+    story_points: float | None = None,
+) -> dict[str, Any]:
+    """Create a new Story linked to an Epic.
+
+    Args:
+        project_key: The project key (e.g. ``"PROJ"``).
+        summary: One-line summary for the Story.
+        description: Longer description (plain text).
+        epic_key: The parent Epic's issue key.
+        priority: Optional priority name.
+        labels: Optional list of labels.
+        components: Optional list of component names.
+        story_points: Optional story-point estimate.
+
+    Returns:
+        ``{"ok": True, "issue_key": "...", "issue_id": "...", "url": "..."}``
+    """
+    client = _get_client()
+    fields = _build_issue_fields(
+        project_key,
+        "Story",
+        summary,
+        description=description,
+        priority=priority,
+        labels=labels,
+        components=components,
+        story_points=story_points,
+        parent_key=epic_key,
+    )
+    data = client.post("/issue", json={"fields": fields})
+    if isinstance(data, dict) and data.get("ok") is False:
+        return data
+    return {
+        "ok": True,
+        "issue_key": data["key"],
+        "issue_id": data["id"],
+        "url": f"{client.base_url}/browse/{data['key']}",
+    }
+
+
+@mcp.tool()
+def create_subtask(
+    parent_key: str,
+    summary: str,
+    description: str,
+    priority: str | None = None,
+    story_points: float | None = None,
+) -> dict[str, Any]:
+    """Create a Sub-task under an existing issue.
+
+    Fetches the parent issue first to determine its project key.
+
+    Args:
+        parent_key: The parent issue key (e.g. ``"PROJ-10"``).
+        summary: One-line summary for the Sub-task.
+        description: Longer description (plain text).
+        priority: Optional priority name.
+        story_points: Optional story-point estimate.
+
+    Returns:
+        ``{"ok": True, "issue_key": "...", "issue_id": "...", "url": "..."}``
+    """
+    client = _get_client()
+
+    parent = client.get(f"/issue/{parent_key}")
+    if isinstance(parent, dict) and parent.get("ok") is False:
+        return parent
+    project_key = parent["fields"]["project"]["key"]
+
+    fields = _build_issue_fields(
+        project_key,
+        "Sub-task",
+        summary,
+        description=description,
+        priority=priority,
+        story_points=story_points,
+        parent_key=parent_key,
+    )
+    data = client.post("/issue", json={"fields": fields})
+    if isinstance(data, dict) and data.get("ok") is False:
+        return data
+    return {
+        "ok": True,
+        "issue_key": data["key"],
+        "issue_id": data["id"],
+        "url": f"{client.base_url}/browse/{data['key']}",
+    }
+
+
+# ---------------------------------------------------------------------------
+# Update / Delete tools
+# ---------------------------------------------------------------------------
+
+
+@mcp.tool()
+def update_issue(issue_key: str, fields: dict[str, Any]) -> dict[str, Any]:
+    """Update fields on an existing Jira issue.
+
+    Args:
+        issue_key: The issue key (e.g. ``"PROJ-123"``).
+        fields: Dict of field names to new values.
+
+    Returns:
+        ``{"ok": True, "issue_key": "...", "message": "..."}``
+    """
+    client = _get_client()
+    data = client.put(f"/issue/{issue_key}", json={"fields": fields})
+    if isinstance(data, dict) and data.get("ok") is False:
+        return data
+    return {
+        "ok": True,
+        "issue_key": issue_key,
+        "message": f"Issue {issue_key} updated successfully",
+    }
+
+
+@mcp.tool()
+def delete_issue(issue_key: str) -> dict[str, Any]:
+    """Delete a Jira issue and all its sub-tasks.
+
+    Args:
+        issue_key: The issue key (e.g. ``"PROJ-123"``).
+
+    Returns:
+        ``{"ok": True, "issue_key": "...", "message": "..."}``
+    """
+    client = _get_client()
+    data = client.delete(f"/issue/{issue_key}?deleteSubtasks=true")
+    if isinstance(data, dict) and data.get("ok") is False:
+        return data
+    return {
+        "ok": True,
+        "issue_key": issue_key,
+        "message": f"Issue {issue_key} deleted successfully",
+    }
+
+
+@mcp.tool()
+def reset_test_data(project_key: str) -> dict[str, Any]:
+    """Delete all issues created by the service account in the given project.
+
+    Args:
+        project_key: The project key whose test data should be purged.
+
+    Returns:
+        ``{"ok": bool, "deleted": [...], "deleted_count": N, "errors": [...]}``
+    """
+    client = _get_client()
+    jql = f'project = "{project_key}" AND creator = "{client.email}" ORDER BY created DESC'
+    search = client.post("/search", json={"jql": jql, "maxResults": 50})
+    if isinstance(search, dict) and search.get("ok") is False:
+        return search
+
+    deleted: list[str] = []
+    errors: list[str] = []
+
+    for issue in search.get("issues", []):
+        key = issue["key"]
+        result = client.delete(f"/issue/{key}?deleteSubtasks=true")
+        if isinstance(result, dict) and result.get("ok") is False:
+            errors.append(f"{key}: {result.get('error', 'unknown error')}")
+        else:
+            deleted.append(key)
+
+    return {
+        "ok": len(errors) == 0,
+        "deleted": deleted,
+        "deleted_count": len(deleted),
+        "errors": errors,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Entry point
+# ---------------------------------------------------------------------------
+
+if __name__ == "__main__":
+    mcp.run()
