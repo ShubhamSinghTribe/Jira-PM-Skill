@@ -1,0 +1,3 @@
+[mcp_servers.jira]
+command = "uv"
+args = ["run", "mcp/jira.py"]
