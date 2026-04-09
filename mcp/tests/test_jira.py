@@ -1,28 +1,35 @@
 # /// script
 # requires-python = ">=3.10"
-# dependencies = ["pytest"]
+# dependencies = ["pytest", "fastmcp", "requests"]
 # ///
 """Unit tests for the Jira Cloud MCP server."""
 
 from __future__ import annotations
 
+import importlib.util
+import sys
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
 
-from mcp.jira import (
-    JiraClient,
-    _adf_text,
-    _build_issue_fields,
-    create_epic,
-    create_story,
-    create_subtask,
-    delete_issue,
-    list_projects,
-    get_project,
-    search_issues,
-    update_issue,
-)
+_JIRA_PY = Path(__file__).resolve().parents[1] / "jira.py"
+_spec = importlib.util.spec_from_file_location("jira_server", _JIRA_PY)
+_mod = importlib.util.module_from_spec(_spec)
+sys.modules["jira_server"] = _mod
+_spec.loader.exec_module(_mod)
+
+JiraClient = _mod.JiraClient
+_adf_text = _mod._adf_text
+_build_issue_fields = _mod._build_issue_fields
+create_epic = _mod.create_epic
+create_story = _mod.create_story
+create_subtask = _mod.create_subtask
+delete_issue = _mod.delete_issue
+list_projects = _mod.list_projects
+get_project = _mod.get_project
+search_issues = _mod.search_issues
+update_issue = _mod.update_issue
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -92,7 +99,7 @@ class TestReadTools:
         client._session = MagicMock()
         client._session.request.return_value = _make_response(200, fake_projects)
 
-        with patch("mcp.jira._get_client", return_value=client):
+        with patch("jira_server._get_client", return_value=client):
             result = list_projects()
 
         assert result["ok"] is True
@@ -106,7 +113,7 @@ class TestReadTools:
         client._session = MagicMock()
         client._session.request.return_value = _make_response(200, fake_project)
 
-        with patch("mcp.jira._get_client", return_value=client):
+        with patch("jira_server._get_client", return_value=client):
             result = get_project("PRJ")
 
         assert result["ok"] is True
@@ -118,7 +125,7 @@ class TestReadTools:
         client._session = MagicMock()
         client._session.request.return_value = _make_response(200, fake_search)
 
-        with patch("mcp.jira._get_client", return_value=client):
+        with patch("jira_server._get_client", return_value=client):
             result = search_issues("project = PRJ")
 
         assert result["ok"] is True
@@ -132,7 +139,7 @@ class TestReadTools:
 
 
 class TestRateLimitRetry:
-    @patch("mcp.jira.time.sleep")
+    @patch("jira_server.time.sleep")
     def test_rate_limit_retry(self, mock_sleep: MagicMock) -> None:
         client = _mock_client()
         rate_limited = _make_response(429)
@@ -160,7 +167,7 @@ class TestWriteTools:
         client._session = MagicMock()
         client._session.request.return_value = _make_response(200, created)
 
-        with patch("mcp.jira._get_client", return_value=client):
+        with patch("jira_server._get_client", return_value=client):
             result = create_epic("PRJ", "My Epic", "Epic description")
 
         assert result["ok"] is True
@@ -176,7 +183,7 @@ class TestWriteTools:
         client._session = MagicMock()
         client._session.request.return_value = _make_response(200, created)
 
-        with patch("mcp.jira._get_client", return_value=client):
+        with patch("jira_server._get_client", return_value=client):
             result = create_story("PRJ", "My Story", "Story desc", "PRJ-2")
 
         assert result["ok"] is True
@@ -197,7 +204,7 @@ class TestWriteTools:
         client._session = MagicMock()
         client._session.request.side_effect = [parent_data, created]
 
-        with patch("mcp.jira._get_client", return_value=client):
+        with patch("jira_server._get_client", return_value=client):
             result = create_subtask("PRJ-3", "Sub task", "Sub desc")
 
         assert result["ok"] is True
@@ -219,7 +226,7 @@ class TestUpdateDeleteTools:
         client._session = MagicMock()
         client._session.request.return_value = _make_response(204)
 
-        with patch("mcp.jira._get_client", return_value=client):
+        with patch("jira_server._get_client", return_value=client):
             result = update_issue("PRJ-1", {"summary": "New title"})
 
         assert result["ok"] is True
@@ -233,7 +240,7 @@ class TestUpdateDeleteTools:
         client._session = MagicMock()
         client._session.request.return_value = _make_response(204)
 
-        with patch("mcp.jira._get_client", return_value=client):
+        with patch("jira_server._get_client", return_value=client):
             result = delete_issue("PRJ-1")
 
         assert result["ok"] is True
