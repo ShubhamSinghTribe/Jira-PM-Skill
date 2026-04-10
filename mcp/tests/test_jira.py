@@ -121,7 +121,7 @@ class TestReadTools:
 
     def test_search_issues(self) -> None:
         client = _mock_client()
-        fake_search = {"total": 1, "issues": [{"key": "PRJ-1"}]}
+        fake_search = {"issues": [{"key": "PRJ-1"}], "isLast": True}
         client._session = MagicMock()
         client._session.request.return_value = _make_response(200, fake_search)
 

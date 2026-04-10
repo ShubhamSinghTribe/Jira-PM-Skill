@@ -177,7 +177,7 @@ def _build_issue_fields(
     if components:
         fields["components"] = [{"name": c} for c in components]
     if story_points is not None:
-        fields["story_points"] = story_points
+        fields["customfield_10033"] = story_points
     if parent_key:
         fields["parent"] = {"key": parent_key}
     return fields
@@ -253,13 +253,14 @@ def search_issues(jql: str) -> dict[str, Any]:
         ``{"ok": True, "total": N, "issues": [...]}`` or an error dict.
     """
     client = _get_client()
-    data = client.post("/search", json={"jql": jql, "maxResults": 50})
+    data = client.post("/search/jql", json={"jql": jql, "maxResults": 50, "fields": ["*all"]})
     if isinstance(data, dict) and data.get("ok") is False:
         return data
+    issues = data.get("issues", [])
     return {
         "ok": True,
-        "total": data.get("total", 0),
-        "issues": data.get("issues", []),
+        "total": len(issues),
+        "issues": issues,
     }
 
 
@@ -520,7 +521,7 @@ def reset_test_data(project_key: str) -> dict[str, Any]:
     """
     client = _get_client()
     jql = f'project = "{project_key}" AND creator = "{client.email}" ORDER BY created DESC'
-    search = client.post("/search", json={"jql": jql, "maxResults": 50})
+    search = client.post("/search/jql", json={"jql": jql, "maxResults": 50, "fields": ["summary"]})
     if isinstance(search, dict) and search.get("ok") is False:
         return search
 
