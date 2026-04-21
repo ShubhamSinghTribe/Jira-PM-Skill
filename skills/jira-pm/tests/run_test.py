@@ -41,20 +41,61 @@ def load_test_plan(path: str | Path) -> dict[str, Any]:
 
 # ── Claude CLI interaction ───────────────────────────────────────────────────
 
+_skill_cache: dict[str, str] = {}
+
+
+def _load_skill(skill_dir: str) -> str:
+    """Read and cache the SKILL.md content from *skill_dir*."""
+    if skill_dir not in _skill_cache:
+        skill_path = Path(skill_dir) / "SKILL.md"
+        if skill_path.exists():
+            _skill_cache[skill_dir] = skill_path.read_text()
+        else:
+            _skill_cache[skill_dir] = ""
+    return _skill_cache[skill_dir]
+
+
+def _project_root() -> Path:
+    """Walk up from this file to find the directory containing ``.mcp.json``."""
+    here = Path(__file__).resolve().parent
+    for parent in [here, *here.parents]:
+        if (parent / ".mcp.json").exists():
+            return parent
+    return Path.cwd()
+
+
 def call_claude(
     message: str,
     skill_dir: str,
     model: str,
     extra_flags: str = "",
+    use_skill: bool = True,
 ) -> str:
-    """Execute a single turn via the ``claude`` CLI and return the full transcript."""
-    cmd = f'claude --skill-dir {skill_dir} --model {model} {extra_flags} -p "{message}"'
+    """Execute a single turn via the ``claude`` CLI and return the full transcript.
+
+    When *use_skill* is True the SKILL.md content is injected as an
+    appended system prompt so the agent follows the agentic loop.
+    """
+    cmd: list[str] = ["claude", "-p", "--model", model]
+
+    if use_skill:
+        skill_text = _load_skill(skill_dir)
+        if skill_text:
+            cmd.extend(["--append-system-prompt", skill_text])
+
+    cmd.extend(["--permission-mode", "bypassPermissions"])
+
+    if extra_flags:
+        cmd.extend(extra_flags.split())
+
+    cmd.append(message)
+
     result = subprocess.run(
         cmd,
-        shell=True,
         capture_output=True,
         text=True,
         timeout=300,
+        cwd=str(_project_root()),
     )
     return (result.stdout or "") + "\n" + (result.stderr or "")
 
@@ -62,10 +103,10 @@ def call_claude(
 def reset_test_data(skill_dir: str, test_project: str, model: str) -> str:
     """Ask Claude to wipe agent-created issues for *test_project*."""
     msg = (
-        f"Reset test data for project {test_project} using "
-        f"mcp__jira__reset_test_data. Call the tool with project_key={test_project}."
+        f"Call the MCP tool mcp__jira__reset_test_data with "
+        f"project_key={test_project}. Only call the tool, nothing else."
     )
-    return call_claude(msg, skill_dir, model)
+    return call_claude(msg, skill_dir, model, use_skill=False)
 
 
 # ── Transcript parsing ───────────────────────────────────────────────────────
@@ -222,7 +263,7 @@ def run_quality_checks(
     skill_dir: str,
     model: str,
 ) -> list[dict[str, Any]]:
-    """For each assertion, ask Claude to judge the transcript."""
+    """For each assertion, ask Claude to judge the transcript (no skill loaded)."""
     results: list[dict[str, Any]] = []
     for assertion in quality_assertions:
         prompt = (
@@ -234,7 +275,7 @@ def run_quality_checks(
             "Answer YES or NO, followed by a one-sentence explanation. "
             "Your very first word must be YES or NO."
         )
-        response = call_claude(prompt, skill_dir, model)
+        response = call_claude(prompt, skill_dir, model, use_skill=False)
         first_word = response.strip().split()[0].upper() if response.strip() else ""
         passed = first_word == "YES"
         results.append({
@@ -275,7 +316,7 @@ def run_test_plan(
     all_passed = True
 
     for idx, turn in enumerate(plan["turns"], start=1):
-        user_msg = turn["user"]
+        user_msg = turn["user"].replace("project TEST", f"project {test_project}")
         expect = turn.get("expect", {})
 
         print(f"\n  ── Turn {idx} ──")
