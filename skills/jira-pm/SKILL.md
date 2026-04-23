@@ -78,8 +78,9 @@ Track these variables throughout the conversation. Update them as each step comp
 
 2. **Determine input method.**
    - If the PM pastes text directly in the conversation → set `INPUT_TYPE = "conversational"`. Store the pasted content in `INPUT_CONTENT`.
-   - If the PM references a file path → call `Read` on that file path. Set `INPUT_TYPE = "document"`. Store the file contents in `INPUT_CONTENT`.
-   - If the PM hasn't provided input yet, ask: *"Please paste your requirements here, or provide a file path to a PRD."*
+   - If the PM provides a Figma URL or image file path → set `INPUT_TYPE = "design"`. Call `mcp__jira__parse_design(source)` and store the result in `DESIGN_SOURCES`. If the call fails (e.g., missing Figma token), report the error and suggest alternatives (provide screenshots, or set `FIGMA_API_TOKEN` in `.env`).
+   - If the PM references a document file path (.md, .txt, .pdf) → call `Read` on that file path. Set `INPUT_TYPE = "document"`. Store the file contents in `INPUT_CONTENT`. Then **scan the document** for embedded Figma URLs (`figma.com/file/` or `figma.com/design/`) and image references (markdown `![](path)` or file paths ending in `.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`). For each detected reference, call `mcp__jira__parse_design(source)` and append the result to `DESIGN_SOURCES`. If any references are found, set `HAS_DESIGN_ASSETS = true`.
+   - If the PM hasn't provided input yet, ask: *"Please paste your requirements, provide a file path to a PRD, share a Figma URL, or provide a path to design screenshots."*
 
 3. **Select mode.**
    - Ask the PM: *"Would you like to review the backlog before I create it in Jira (review), or should I create it automatically if confidence is high enough (auto-create)?"*
