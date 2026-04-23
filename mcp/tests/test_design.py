@@ -111,3 +111,63 @@ class TestFigmaNodeFlattening:
         result = _flatten_figma_tree(tree, max_depth=5)
         assert "TooDeep" not in [c["name"] for c in result["components"]]
         assert "deep" not in result["text_nodes"]
+
+
+# ---------------------------------------------------------------------------
+# FigmaClient — init and API
+# ---------------------------------------------------------------------------
+
+
+class TestFigmaClientInit:
+    def test_init_with_token(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("FIGMA_API_TOKEN", "test-tok")
+        client = FigmaClient()
+        assert client.token == "test-tok"
+
+    def test_init_without_token_raises(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.delenv("FIGMA_API_TOKEN", raising=False)
+        with pytest.raises(ValueError, match="FIGMA_API_TOKEN not configured"):
+            FigmaClient()
+
+
+class TestFigmaClientApi:
+    def test_get_file_calls_correct_endpoint(self) -> None:
+        with patch.dict("os.environ", _FIGMA_ENV):
+            client = FigmaClient()
+        client._session = MagicMock()
+        client._session.request.return_value = _make_response(200, {"name": "My File", "document": {}})
+        result = client.get_file("ABC123")
+        assert result["name"] == "My File"
+        call_args = client._session.request.call_args
+        assert "/v1/files/ABC123" in call_args[0][1]
+
+    def test_get_nodes_passes_ids(self) -> None:
+        with patch.dict("os.environ", _FIGMA_ENV):
+            client = FigmaClient()
+        client._session = MagicMock()
+        client._session.request.return_value = _make_response(200, {"nodes": {}})
+        client.get_nodes("ABC123", ["1:2", "3:4"])
+        call_kwargs = client._session.request.call_args[1]
+        assert "1:2,3:4" in str(call_kwargs)
+
+    def test_403_returns_error(self) -> None:
+        with patch.dict("os.environ", _FIGMA_ENV):
+            client = FigmaClient()
+        client._session = MagicMock()
+        client._session.request.return_value = _make_response(403, {"status": 403, "err": "Forbidden"})
+        result = client.get("/v1/files/NOPE")
+        assert result["ok"] is False
+        assert "403" in result["error"]
+
+    @patch("jira_server.time.sleep")
+    def test_429_retries(self, mock_sleep: MagicMock) -> None:
+        with patch.dict("os.environ", _FIGMA_ENV):
+            client = FigmaClient()
+        rate_limited = _make_response(429)
+        success = _make_response(200, {"name": "File"})
+        client._session = MagicMock()
+        client._session.request.side_effect = [rate_limited, success]
+        result = client.get("/v1/files/KEY")
+        assert result["name"] == "File"
+        assert client._session.request.call_count == 2
+        mock_sleep.assert_called_once()
