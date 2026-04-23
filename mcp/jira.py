@@ -176,6 +176,65 @@ class FigmaClient:
 
 
 # ---------------------------------------------------------------------------
+# Figma node tree helpers
+# ---------------------------------------------------------------------------
+
+_AUTO_NAME_RE = re.compile(r"^(Frame|Group|Rectangle|Ellipse|Vector|Line|Component)\s+\d+$")
+
+
+def _flatten_figma_tree(
+    node: dict[str, Any],
+    max_depth: int = 5,
+    _depth: int = 0,
+) -> dict[str, Any]:
+    """Flatten a Figma node tree into a screen dict with components and text."""
+    components: list[dict[str, Any]] = []
+    text_nodes: list[str] = []
+
+    def _walk(n: dict[str, Any], depth: int) -> None:
+        if depth > max_depth:
+            return
+        node_type = n.get("type", "")
+        name = n.get("name", "")
+        children = n.get("children", [])
+
+        if node_type == "TEXT":
+            chars = n.get("characters", "").strip()
+            if chars:
+                text_nodes.append(chars)
+            return
+
+        if depth > 0 and not _AUTO_NAME_RE.match(name):
+            is_component = node_type in ("COMPONENT", "INSTANCE", "COMPONENT_SET")
+            is_named_frame = node_type in ("FRAME", "GROUP") and name
+            if is_component or is_named_frame:
+                child_text = []
+                for c in children:
+                    if c.get("type") == "TEXT":
+                        chars = c.get("characters", "").strip()
+                        if chars:
+                            child_text.append(chars)
+                components.append({
+                    "name": name,
+                    "type": node_type,
+                    "children": [],
+                    "text_content": child_text,
+                })
+
+        for child in children:
+            _walk(child, depth + 1)
+
+    _walk(node, 0)
+
+    return {
+        "name": node.get("name", ""),
+        "node_id": node.get("id", ""),
+        "components": components,
+        "text_nodes": text_nodes,
+    }
+
+
+# ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
 
