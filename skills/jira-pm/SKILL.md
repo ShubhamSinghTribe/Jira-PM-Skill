@@ -2,7 +2,7 @@
 name: jira-pm
 description: >
   Generate well-structured Jira epics, stories, and subtasks from PRDs, feature descriptions,
-  or conversational input. Applies project-specific templates, naming conventions,
+  conversational input, or design files (Figma URLs, screenshots). Applies project-specific templates, naming conventions,
   and field mappings. Supports full review or auto-create modes with confidence scoring.
 license: MIT
 compatibility: Requires MCP server (jira) configured in .mcp.json.
@@ -39,6 +39,7 @@ You operate in an agentic loop. Follow every step in order. Do not skip steps. D
 | `mcp__jira__list_components(project_key)` | Get components for a project |
 | `mcp__jira__list_labels()` | Get existing labels |
 | `mcp__jira__reset_test_data(project_key)` | Delete all agent-created issues (test only) |
+| `mcp__jira__parse_design(source, node_ids?)` | Parse a Figma URL or image into structured UI data |
 
 ---
 
@@ -59,6 +60,8 @@ Track these variables throughout the conversation. Update them as each step comp
 | `CREATED_ISSUES` | [] | Jira issue keys created in this session |
 | `RETRY_COUNT` | 0 | PM revision cycles |
 | `GENERATION_RETRY` | 0 | Self-improvement retry attempts |
+| `HAS_DESIGN_ASSETS` | false | Whether design files were found alongside text input |
+| `DESIGN_SOURCES` | [] | List of parsed design outputs (from `parse_design` calls) |
 
 ---
 
