@@ -1,0 +1,96 @@
+{
+  "name": "E-Commerce App Redesign",
+  "lastModified": "2026-04-20T10:30:00Z",
+  "document": {
+    "id": "0:0",
+    "name": "Document",
+    "type": "DOCUMENT",
+    "children": [
+      {
+        "id": "0:1",
+        "name": "Screens",
+        "type": "CANVAS",
+        "children": [
+          {
+            "id": "1:1",
+            "name": "Product Listing",
+            "type": "FRAME",
+            "children": [
+              {
+                "id": "1:2",
+                "name": "Search Bar",
+                "type": "INSTANCE",
+                "children": [
+                  {"id": "1:3", "name": "Search Input", "type": "TEXT", "characters": "Search products...", "children": []}
+                ]
+              },
+              {
+                "id": "1:4",
+                "name": "Filter Panel",
+                "type": "FRAME",
+                "children": [
+                  {"id": "1:5", "name": "Category Filter", "type": "INSTANCE", "children": [], "characters": ""},
+                  {"id": "1:6", "name": "Price Range Slider", "type": "INSTANCE", "children": [], "characters": ""},
+                  {"id": "1:7", "name": "Apply Filters", "type": "TEXT", "characters": "Apply Filters", "children": []}
+                ]
+              },
+              {
+                "id": "1:8",
+                "name": "Product Grid",
+                "type": "FRAME",
+                "children": [
+                  {
+                    "id": "1:9",
+                    "name": "Product Card",
+                    "type": "COMPONENT",
+                    "children": [
+                      {"id": "1:10", "name": "Product Image", "type": "RECTANGLE", "children": [], "characters": ""},
+                      {"id": "1:11", "name": "Product Title", "type": "TEXT", "characters": "Product Name", "children": []},
+                      {"id": "1:12", "name": "Price", "type": "TEXT", "characters": "$29.99", "children": []},
+                      {"id": "1:13", "name": "Add to Cart", "type": "TEXT", "characters": "Add to Cart", "children": []}
+                    ]
+                  }
+                ]
+              },
+              {"id": "1:14", "name": "Pagination", "type": "INSTANCE", "children": [], "characters": ""}
+            ]
+          },
+          {
+            "id": "2:1",
+            "name": "Shopping Cart",
+            "type": "FRAME",
+            "children": [
+              {
+                "id": "2:2",
+                "name": "Cart Header",
+                "type": "FRAME",
+                "children": [
+                  {"id": "2:3", "name": "Cart Title", "type": "TEXT", "characters": "Your Cart (3 items)", "children": []}
+                ]
+              },
+              {
+                "id": "2:4",
+                "name": "Cart Item Row",
+                "type": "COMPONENT",
+                "children": [
+                  {"id": "2:5", "name": "Item Name", "type": "TEXT", "characters": "Item Name", "children": []},
+                  {"id": "2:6", "name": "Quantity Selector", "type": "INSTANCE", "children": [], "characters": ""},
+                  {"id": "2:7", "name": "Remove Item", "type": "TEXT", "characters": "Remove", "children": []}
+                ]
+              },
+              {
+                "id": "2:8",
+                "name": "Order Summary",
+                "type": "FRAME",
+                "children": [
+                  {"id": "2:9", "name": "Subtotal", "type": "TEXT", "characters": "Subtotal: $89.97", "children": []},
+                  {"id": "2:10", "name": "Checkout Button", "type": "INSTANCE", "children": [], "characters": ""}
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

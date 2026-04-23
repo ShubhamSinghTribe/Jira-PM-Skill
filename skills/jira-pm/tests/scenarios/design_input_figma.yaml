@@ -1,0 +1,33 @@
+name: "Design Input - Figma URL"
+description: "A Figma URL should produce screen-level epics and component-level stories via parse_design tool."
+
+turns:
+  - user: |
+      Use project TEST. Mode: review.
+
+      Here's the design for our e-commerce app:
+      https://www.figma.com/file/ABC123def/E-Commerce-Redesign
+    expect:
+      tool_calls:
+        - pattern: "mcp__jira__get_project.*TEST"
+        - pattern: "mcp__jira__parse_design.*figma\\.com"
+        - pattern: "mcp__jira__search_issues"
+      outcomes:
+        epics_created: 0
+        stories_created: 0
+      quality:
+        - "The agent calls parse_design with the Figma URL"
+        - "The agent identifies at least 2 screens from the design (Product Listing, Shopping Cart)"
+        - "The agent proposes epics based on screens and stories based on UI components"
+        - "Story titles reference specific UI components (search bar, filter panel, product card, cart)"
+        - "Acceptance criteria reference text content from the design (placeholder text, button labels)"
+        - "Confidence scores are shown for all items"
+
+  - user: "Looks good, create them."
+    expect:
+      tool_calls:
+        - pattern: "mcp__jira__create_epic"
+        - pattern: "mcp__jira__create_story"
+      quality:
+        - "The agent creates epics and stories in Jira"
+        - "The agent presents a final summary with issue keys"
