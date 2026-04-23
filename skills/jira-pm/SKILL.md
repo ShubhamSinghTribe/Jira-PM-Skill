@@ -107,6 +107,11 @@ Track these variables throughout the conversation. Update them as each step comp
 
 1. **Analyze scope.** Read `INPUT_CONTENT` carefully. Identify major feature areas, user-facing capabilities, and technical domains. Each distinct feature area maps to one epic.
 
+1b. **Analyze design input (when applicable).** If `INPUT_TYPE = "design"` or `HAS_DESIGN_ASSETS = true`, process `DESIGN_SOURCES`:
+   - For `source_type = "figma"`: each screen in the `screens` array maps to an epic. Components within each screen inform the story breakdown. Text nodes provide context for acceptance criteria (button labels, placeholder text, headings).
+   - For `source_type = "image"`: use your vision capabilities to analyze the base64 image data. Identify distinct screens/pages, UI components (inputs, buttons, navigation, cards, tables, modals), text content, and layout structure. Map these to epics and stories at the component level.
+   - In **hybrid mode** (both `INPUT_CONTENT` and `DESIGN_SOURCES` exist): the spec text drives the "why" (business logic, user value, constraints) while the design drives the "what" (UI structure, components, visual layout). Merge both sources — stories should reference specific UI components from the design and business requirements from the spec.
+
 2. **Decompose into epics.** For each feature area, generate an epic with:
    - **Summary** — follow the naming convention: `[Feature Area]: [Concise Objective]`. Title case. Max 120 characters.
    - **Description** — use the template from `assets/epic-templates.md`. Fill in Overview, User Value, Scope (In Scope / Out of Scope), Success Criteria, and Dependencies.
