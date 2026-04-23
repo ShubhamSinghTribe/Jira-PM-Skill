@@ -21,6 +21,7 @@ _spec.loader.exec_module(_mod)
 
 FigmaClient = _mod.FigmaClient
 _flatten_figma_tree = _mod._flatten_figma_tree
+_parse_image = _mod._parse_image
 
 
 # ---------------------------------------------------------------------------
@@ -171,3 +172,39 @@ class TestFigmaClientApi:
         assert result["name"] == "File"
         assert client._session.request.call_count == 2
         mock_sleep.assert_called_once()
+
+
+# ---------------------------------------------------------------------------
+# Image parsing
+# ---------------------------------------------------------------------------
+
+
+class TestImageParsing:
+    def test_parse_valid_png(self, tmp_path: Path) -> None:
+        img = tmp_path / "test.png"
+        img.write_bytes(b"\x89PNG" + b"\x00" * 100)
+        result = _parse_image(str(img))
+        assert result["ok"] is True
+        assert result["source_type"] == "image"
+        assert result["file_name"] == "test.png"
+        assert result["format"] == "png"
+        assert "base64_data" in result
+
+    def test_parse_file_not_found(self) -> None:
+        result = _parse_image("/nonexistent/path/img.png")
+        assert result["ok"] is False
+        assert "not found" in result["error"].lower()
+
+    def test_parse_unsupported_format(self, tmp_path: Path) -> None:
+        bad = tmp_path / "file.bmp"
+        bad.write_bytes(b"BM" + b"\x00" * 50)
+        result = _parse_image(str(bad))
+        assert result["ok"] is False
+        assert "Unsupported" in result["error"]
+
+    def test_parse_file_too_large(self, tmp_path: Path) -> None:
+        big = tmp_path / "huge.png"
+        big.write_bytes(b"\x89PNG" + b"\x00" * (10 * 1024 * 1024 + 1))
+        result = _parse_image(str(big))
+        assert result["ok"] is False
+        assert "large" in result["error"].lower()

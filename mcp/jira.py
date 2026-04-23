@@ -6,9 +6,11 @@
 
 from __future__ import annotations
 
+import base64
 import os
 import re
 import time
+from pathlib import Path
 from typing import Any
 
 import requests
@@ -231,6 +233,44 @@ def _flatten_figma_tree(
         "node_id": node.get("id", ""),
         "components": components,
         "text_nodes": text_nodes,
+    }
+
+
+def _parse_image(path: str) -> dict[str, Any]:
+    """Read a local image file and return base64-encoded data with metadata."""
+    file_path = Path(path)
+
+    if not file_path.exists():
+        return {"ok": False, "error": f"File not found: {path}"}
+
+    ext = file_path.suffix.lower()
+    if ext not in _IMAGE_EXTENSIONS:
+        return {
+            "ok": False,
+            "error": f"Unsupported format: {ext}. Supported: {', '.join(sorted(_IMAGE_EXTENSIONS))}",
+        }
+
+    size = file_path.stat().st_size
+    if size > _MAX_IMAGE_SIZE:
+        return {
+            "ok": False,
+            "error": f"File too large ({size / 1024 / 1024:.1f} MB). Max is {_MAX_IMAGE_SIZE / 1024 / 1024:.0f} MB. Resize or crop the image.",
+        }
+
+    raw = file_path.read_bytes()
+    b64 = base64.b64encode(raw).decode("ascii")
+
+    fmt = ext.lstrip(".")
+    if fmt == "jpg":
+        fmt = "jpeg"
+
+    return {
+        "ok": True,
+        "source_type": "image",
+        "file_name": file_path.name,
+        "format": fmt,
+        "base64_data": b64,
+        "hint": "Use vision to analyze this UI screenshot. Identify screens, components, layout, text, and interactions.",
     }
 
 
