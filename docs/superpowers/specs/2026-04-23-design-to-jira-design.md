@@ -115,7 +115,6 @@ The Figma document tree is walked recursively with a depth limit of 5 levels. Th
   "source_type": "image",
   "file_name": "dashboard-mockup.png",
   "format": "png",
-  "dimensions": {"width": 1440, "height": 900},
   "base64_data": "<base64-encoded image>",
   "hint": "Use vision to analyze this UI screenshot. Identify screens, components, layout, text, and interactions."
 }
@@ -236,7 +235,6 @@ New scenario `design_input_figma.yaml` in `skills/jira-pm/tests/scenarios/`:
 ### Fixture Files
 
 - `skills/jira-pm/tests/fixtures/sample-figma-response.json` — representative Figma API response with 2-3 screens and multiple components
-- `skills/jira-pm/tests/fixtures/sample-screenshot.png` — small test screenshot for image path testing
 
 ---
 
@@ -250,4 +248,3 @@ New scenario `design_input_figma.yaml` in `skills/jira-pm/tests/scenarios/`:
 | `mcp/tests/test_design.py` | Unit tests for FigmaClient, image handling, auto-detection |
 | `skills/jira-pm/tests/scenarios/design_input_figma.yaml` | YAML test scenario for design-to-Jira flow |
 | `skills/jira-pm/tests/fixtures/sample-figma-response.json` | Figma API mock fixture |
-| `skills/jira-pm/tests/fixtures/sample-screenshot.png` | Test image fixture |
