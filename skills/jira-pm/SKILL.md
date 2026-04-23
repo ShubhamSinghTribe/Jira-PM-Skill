@@ -495,6 +495,8 @@ Throughout the loop, handle errors gracefully:
 - **Invalid field values:** If labels or components don't exist in the project, drop them from the request and note the correction.
 - **Empty input:** If `INPUT_CONTENT` is empty or trivially short, ask the PM for more detail before proceeding to Step 2.
 - **Read failure:** If a referenced file can't be loaded, ask the PM to provide the content directly.
+- **Design parse failure:** If `mcp__jira__parse_design` returns `ok: false`, report the error to the PM. For Figma token errors, suggest configuring `FIGMA_API_TOKEN` in `.env` or falling back to screenshots. For Figma permission errors, suggest the PM check file sharing settings. For image errors, report the specific issue (file not found, too large, unsupported format) and ask the PM to provide corrected input.
+- **Empty design:** If `parse_design` returns `ok: true` but `screens` is empty (Figma) or the image is unreadable, tell the PM the design file appears to contain no usable frames. Ask for a different file or screenshot.
 
 ---
 
