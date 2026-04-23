@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import os
+import re
 import time
 from typing import Any
 
@@ -103,6 +104,75 @@ class JiraClient:
 
     def delete(self, path: str, **kwargs: Any) -> dict[str, Any]:
         return self._request("DELETE", path, **kwargs)
+
+
+# ---------------------------------------------------------------------------
+# Figma REST API client
+# ---------------------------------------------------------------------------
+
+
+_FIGMA_API_BASE = "https://api.figma.com"
+_FIGMA_FILE_URL_RE = re.compile(r"figma\.com/(?:file|design)/([a-zA-Z0-9]+)")
+_FIGMA_NODE_ID_RE = re.compile(r"node-id=([0-9]+:[0-9]+)")
+_IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".pdf"}
+_MAX_IMAGE_SIZE = 10 * 1024 * 1024  # 10 MB
+
+
+class FigmaClient:
+    """Thin wrapper around the Figma REST API v1."""
+
+    def __init__(self) -> None:
+        self.token = os.environ.get("FIGMA_API_TOKEN", "")
+        if not self.token:
+            raise ValueError("FIGMA_API_TOKEN not configured. Set it in .env to use Figma integration.")
+        self._session = requests.Session()
+        self._session.headers.update({
+            "X-Figma-Token": self.token,
+            "Accept": "application/json",
+        })
+
+    def _request(self, method: str, path: str, **kwargs: Any) -> dict[str, Any]:
+        url = f"{_FIGMA_API_BASE}{path}"
+        for attempt in range(_MAX_RETRIES):
+            resp = self._session.request(method, url, **kwargs)
+            if resp.status_code == 429:
+                if attempt < _MAX_RETRIES - 1:
+                    time.sleep(_BACKOFF_BASE * (2 ** attempt))
+                    continue
+                return {"ok": False, "error": "Figma API rate limited after max retries"}
+            if resp.ok:
+                return resp.json()
+            try:
+                detail = resp.json()
+            except Exception:
+                detail = resp.text[:500]
+            return {"ok": False, "error": f"Figma API {resp.status_code}: {detail}"}
+        return {"ok": False, "error": "Max retries exceeded"}
+
+    def get(self, path: str, **kwargs: Any) -> dict[str, Any]:
+        return self._request("GET", path, **kwargs)
+
+    @staticmethod
+    def _extract_file_key(url: str) -> str:
+        match = _FIGMA_FILE_URL_RE.search(url)
+        if not match:
+            raise ValueError(f"Could not extract Figma file key from URL: {url}")
+        return match.group(1)
+
+    @staticmethod
+    def _extract_node_ids(url: str) -> list[str]:
+        return _FIGMA_NODE_ID_RE.findall(url)
+
+    def get_file(self, file_key: str) -> dict[str, Any]:
+        return self.get(f"/v1/files/{file_key}")
+
+    def get_nodes(self, file_key: str, node_ids: list[str]) -> dict[str, Any]:
+        ids = ",".join(node_ids)
+        return self.get(f"/v1/files/{file_key}/nodes", params={"ids": ids})
+
+    def get_images(self, file_key: str, node_ids: list[str], fmt: str = "png") -> dict[str, Any]:
+        ids = ",".join(node_ids)
+        return self.get(f"/v1/images/{file_key}", params={"ids": ids, "format": fmt})
 
 
 # ---------------------------------------------------------------------------
