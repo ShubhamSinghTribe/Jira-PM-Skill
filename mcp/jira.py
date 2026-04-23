@@ -353,6 +353,89 @@ def _build_issue_fields(
 
 
 # ---------------------------------------------------------------------------
+# Design parsing tools
+# ---------------------------------------------------------------------------
+
+
+def _parse_figma(source: str, node_ids: list[str] | None = None) -> dict[str, Any]:
+    """Fetch and parse a Figma file into structured screen/component data."""
+    try:
+        client = FigmaClient()
+    except ValueError as exc:
+        return {"ok": False, "error": str(exc)}
+
+    file_key = client._extract_file_key(source)
+
+    url_node_ids = client._extract_node_ids(source)
+    all_node_ids = node_ids or url_node_ids
+
+    if all_node_ids:
+        data = client.get_nodes(file_key, all_node_ids)
+        if isinstance(data, dict) and data.get("ok") is False:
+            return data
+        nodes = data.get("nodes", {})
+        screens = []
+        for nid, node_info in nodes.items():
+            doc = node_info.get("document", {})
+            screens.append(_flatten_figma_tree(doc))
+    else:
+        data = client.get_file(file_key)
+        if isinstance(data, dict) and data.get("ok") is False:
+            return data
+        screens = []
+        document = data.get("document", {})
+        for page in document.get("children", []):
+            for frame in page.get("children", []):
+                if frame.get("type") == "FRAME":
+                    screens.append(_flatten_figma_tree(frame))
+
+    return {
+        "ok": True,
+        "source_type": "figma",
+        "file_name": data.get("name", ""),
+        "screens": screens,
+        "design_tokens": {"colors": [], "fonts": []},
+    }
+
+
+@mcp.tool()
+def parse_design(source: str, node_ids: list[str] | None = None) -> dict[str, Any]:
+    """Parse a design file (Figma URL or local image) into structured UI data.
+
+    Accepts either a Figma URL (figma.com/file/... or figma.com/design/...)
+    or a local file path to an image (PNG, JPG, PDF, etc.).
+
+    For Figma URLs: fetches the document via Figma REST API and returns
+    structured screen/component data.
+
+    For images: reads the file and returns base64-encoded data for
+    LLM vision analysis.
+
+    Args:
+        source: Figma URL or local file path.
+        node_ids: Optional Figma node IDs to parse (Figma only).
+
+    Returns:
+        Structured design data dict, or error dict.
+    """
+    if "figma.com/file/" in source or "figma.com/design/" in source:
+        return _parse_figma(source, node_ids)
+
+    path = Path(source)
+    if path.suffix.lower() in _IMAGE_EXTENSIONS:
+        return _parse_image(source)
+
+    return {
+        "ok": False,
+        "error": (
+            f"Unsupported source: {source}. "
+            f"Provide a Figma URL (figma.com/file/... or figma.com/design/...) "
+            f"or an image file ({', '.join(sorted(_IMAGE_EXTENSIONS))})."
+        ),
+    }
+
+
+# ---------------------------------------------------------------------------
 # Read tools
 # ---------------------------------------------------------------------------
 

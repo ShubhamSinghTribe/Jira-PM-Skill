@@ -22,6 +22,7 @@ _spec.loader.exec_module(_mod)
 FigmaClient = _mod.FigmaClient
 _flatten_figma_tree = _mod._flatten_figma_tree
 _parse_image = _mod._parse_image
+parse_design = _mod.parse_design
 
 
 # ---------------------------------------------------------------------------
@@ -208,3 +209,60 @@ class TestImageParsing:
         result = _parse_image(str(big))
         assert result["ok"] is False
         assert "large" in result["error"].lower()
+
+
+# ---------------------------------------------------------------------------
+# parse_design auto-detection
+# ---------------------------------------------------------------------------
+
+
+class TestParseDesignAutoDetection:
+    def test_figma_url_routes_to_figma(self) -> None:
+        with patch.dict("os.environ", _FIGMA_ENV), patch.object(
+            _mod, "FigmaClient"
+        ) as MockFigma:
+            mock_client = MagicMock()
+            MockFigma.return_value = mock_client
+            mock_client.get_file.return_value = {
+                "name": "Test File",
+                "document": {
+                    "children": [
+                        {
+                            "name": "Page 1", "id": "0:1", "type": "CANVAS",
+                            "children": [
+                                {
+                                    "name": "Login Screen", "id": "1:2", "type": "FRAME",
+                                    "children": [
+                                        {"name": "Button", "id": "1:3", "type": "INSTANCE", "children": [], "characters": ""},
+                                    ],
+                                }
+                            ],
+                        }
+                    ],
+                },
+            }
+            mock_client._extract_file_key = FigmaClient._extract_file_key
+            mock_client._extract_node_ids = FigmaClient._extract_node_ids
+            result = parse_design("https://figma.com/file/ABC123/My-Design")
+        assert result["ok"] is True
+        assert result["source_type"] == "figma"
+        assert result["file_name"] == "Test File"
+        assert len(result["screens"]) >= 1
+
+    def test_image_path_routes_to_image(self, tmp_path: Path) -> None:
+        img = tmp_path / "mock.png"
+        img.write_bytes(b"\x89PNG" + b"\x00" * 100)
+        result = parse_design(str(img))
+        assert result["ok"] is True
+        assert result["source_type"] == "image"
+
+    def test_unknown_source_returns_error(self) -> None:
+        result = parse_design("https://example.com/random-page")
+        assert result["ok"] is False
+        assert "Unsupported" in result["error"]
+
+    def test_figma_url_without_token_returns_error(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.delenv("FIGMA_API_TOKEN", raising=False)
+        result = parse_design("https://figma.com/file/ABC123/My-Design")
+        assert result["ok"] is False
+        assert "FIGMA_API_TOKEN" in result["error"]
