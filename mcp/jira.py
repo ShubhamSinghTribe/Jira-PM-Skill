@@ -114,8 +114,8 @@ class JiraClient:
 
 
 _FIGMA_API_BASE = "https://api.figma.com"
-_FIGMA_FILE_URL_RE = re.compile(r"figma\.com/(?:file|design)/([a-zA-Z0-9]+)")
-_FIGMA_NODE_ID_RE = re.compile(r"node-id=([0-9]+:[0-9]+)")
+_FIGMA_FILE_URL_RE = re.compile(r"figma\.com/(?:file|design|board)/([a-zA-Z0-9]+)")
+_FIGMA_NODE_ID_RE = re.compile(r"node-id=([0-9]+[-:][0-9]+)")
 _IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".pdf"}
 _MAX_IMAGE_SIZE = 10 * 1024 * 1024  # 10 MB
 
@@ -163,7 +163,8 @@ class FigmaClient:
 
     @staticmethod
     def _extract_node_ids(url: str) -> list[str]:
-        return _FIGMA_NODE_ID_RE.findall(url)
+        raw = _FIGMA_NODE_ID_RE.findall(url)
+        return [nid.replace("-", ":") for nid in raw]
 
     def get_file(self, file_key: str) -> dict[str, Any]:
         return self.get(f"/v1/files/{file_key}")
@@ -402,7 +403,7 @@ def _parse_figma(source: str, node_ids: list[str] | None = None) -> dict[str, An
 def parse_design(source: str, node_ids: list[str] | None = None) -> dict[str, Any]:
     """Parse a design file (Figma URL or local image) into structured UI data.
 
-    Accepts either a Figma URL (figma.com/file/... or figma.com/design/...)
+    Accepts either a Figma URL (figma.com/file/..., figma.com/design/..., or figma.com/board/...)
     or a local file path to an image (PNG, JPG, PDF, etc.).
 
     For Figma URLs: fetches the document via Figma REST API and returns
@@ -418,7 +419,7 @@ def parse_design(source: str, node_ids: list[str] | None = None) -> dict[str, An
     Returns:
         Structured design data dict, or error dict.
     """
-    if "figma.com/file/" in source or "figma.com/design/" in source:
+    if "figma.com/file/" in source or "figma.com/design/" in source or "figma.com/board/" in source:
         return _parse_figma(source, node_ids)
 
     path = Path(source)
@@ -429,7 +430,7 @@ def parse_design(source: str, node_ids: list[str] | None = None) -> dict[str, An
         "ok": False,
         "error": (
             f"Unsupported source: {source}. "
-            f"Provide a Figma URL (figma.com/file/... or figma.com/design/...) "
+            f"Provide a Figma URL (figma.com/file/..., figma.com/design/..., or figma.com/board/...) "
             f"or an image file ({', '.join(sorted(_IMAGE_EXTENSIONS))})."
         ),
     }
