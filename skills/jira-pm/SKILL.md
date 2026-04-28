@@ -40,6 +40,7 @@ You operate in an agentic loop. Follow every step in order. Do not skip steps. D
 | `mcp__jira__list_labels()` | Get existing labels |
 | `mcp__jira__reset_test_data(project_key)` | Delete all agent-created issues (test only) |
 | `mcp__jira__parse_design(source, node_ids?)` | Parse a Figma URL or image into structured UI data |
+| `mcp__jira__attach_file(issue_key, file_path)` | Attach a local image or file to a Jira issue |
 
 ---
 
@@ -62,6 +63,7 @@ Track these variables throughout the conversation. Update them as each step comp
 | `GENERATION_RETRY` | 0 | Self-improvement retry attempts |
 | `HAS_DESIGN_ASSETS` | false | Whether design files were found alongside text input |
 | `DESIGN_SOURCES` | [] | List of parsed design outputs (from `parse_design` calls) |
+| `DESIGN_SOURCE_MAP` | {} | Maps source path to story indices it informed: `{source_path: [story_indices]}` — updated during Step 2, resolved to Jira keys during Step 6 |
 
 ---
 
@@ -111,6 +113,7 @@ Track these variables throughout the conversation. Update them as each step comp
    - For `source_type = "figma"`: each screen in the `screens` array maps to an epic. Components within each screen inform the story breakdown. Text nodes provide context for acceptance criteria (button labels, placeholder text, headings).
    - For `source_type = "image"`: use your vision capabilities to analyze the base64 image data. Identify distinct screens/pages, UI components (inputs, buttons, navigation, cards, tables, modals), text content, and layout structure. Map these to epics and stories at the component level.
    - In **hybrid mode** (both `INPUT_CONTENT` and `DESIGN_SOURCES` exist): the spec text drives the "why" (business logic, user value, constraints) while the design drives the "what" (UI structure, components, visual layout). Merge both sources — stories should reference specific UI components from the design and business requirements from the spec.
+   - **Track design-to-story mapping.** As stories are generated from design components, record which source file drove each story in `DESIGN_SOURCE_MAP`. Example: `{"screenshot-2-20.png": [1, 2, 4], "screenshot-2-31.png": [3, 5]}` where values are story indices within `STORY_MAP`. This map is used in Step 6 to attach the correct design file to each story.
 
 2. **Decompose into epics.** For each feature area, generate an epic with:
    - **Summary** — follow the naming convention: `[Feature Area]: [Concise Objective]`. Title case. Max 120 characters.
@@ -126,6 +129,7 @@ Track these variables throughout the conversation. Update them as each step comp
      - Acceptance Criteria in Given/When/Then format (minimum 2, maximum 8). At least one AC must cover an edge case or error scenario. Every AC must be testable — no "works correctly" or "handles errors properly."
      - Technical Notes (only if genuinely helpful)
      - Dependencies (other stories or "None")
+     - **Design Reference** (when `HAS_DESIGN_ASSETS = true` and this story was informed by a design source) — include a `### Design Reference` section listing the source filename and the specific UI components visible in it that map to this story's scope. Example: `Source: screenshot-2-20.png — Signal card header band (category badge, company name, action icons)`
    - **Story points** — estimate using the point scale from `references/jira-templates.md`: 1 (trivial), 2 (small), 3 (medium-small), 5 (medium), 8 (large). Do not assign 13 — that triggers a split.
    - **Priority, Labels, Components** — same rules as epics.
 
@@ -289,8 +293,15 @@ Track these variables throughout the conversation. Update them as each step comp
    - Store the returned issue key in `CREATED_ISSUES`.
    - On failure: report the error, skip the subtask, continue.
 
-4. **Present creation summary:**
+4. **Attach design assets.** If `HAS_DESIGN_ASSETS = true` and `DESIGN_SOURCE_MAP` is populated:
+   - Resolve `DESIGN_SOURCE_MAP` story indices to the actual Jira keys created in steps 2–3.
+   - For each `(source_path, [issue_keys])` entry, call `mcp__jira__attach_file(issue_key, source_path)` for every issue key linked to that source. Run calls for the same source in parallel where possible.
+   - On failure: report which issue and file failed, but do not block the creation summary — attachment failures are non-fatal.
+   - Note the total attachments created in the creation summary.
+
+5. **Present creation summary:**
    - Total issues created (epics / stories / subtasks)
+   - Total attachments added (design assets)
    - List of all Jira issue keys
    - Any failures encountered
 
@@ -497,6 +508,7 @@ Throughout the loop, handle errors gracefully:
 - **Read failure:** If a referenced file can't be loaded, ask the PM to provide the content directly.
 - **Design parse failure:** If `mcp__jira__parse_design` returns `ok: false`, report the error to the PM. For Figma token errors, suggest configuring `FIGMA_API_TOKEN` in `.env` or falling back to screenshots. For Figma permission errors, suggest the PM check file sharing settings. For image errors, report the specific issue (file not found, too large, unsupported format) and ask the PM to provide corrected input.
 - **Empty design:** If `parse_design` returns `ok: true` but `screens` is empty (Figma) or the image is unreadable, tell the PM the design file appears to contain no usable frames. Ask for a different file or screenshot.
+- **Attachment failure:** If `mcp__jira__attach_file` returns `ok: false`, report the specific error (file not found, Jira permission denied, network error) alongside the affected issue key. Continue with remaining attachments — do not abort creation. If all attachments fail for a given source, suggest the PM upload the file manually via the Jira issue UI.
 
 ---
 

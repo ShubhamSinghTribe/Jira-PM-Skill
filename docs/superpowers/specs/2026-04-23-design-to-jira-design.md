@@ -47,10 +47,12 @@ parse_design(source: str, node_ids: list[str] | None = None) -> dict
 
 **Parameters:**
 
-| Parameter | Type | Required | Description |
-|-----------|------|----------|-------------|
-| `source` | str | Yes | Figma URL or local file path (PNG, JPG, JPEG, GIF, WEBP, PDF) |
-| `node_ids` | list[str] | No | Figma-only: specific node IDs to parse (defaults to all top-level frames) |
+
+| Parameter  | Type      | Required | Description                                                               |
+| ---------- | --------- | -------- | ------------------------------------------------------------------------- |
+| `source`   | str       | Yes      | Figma URL or local file path (PNG, JPG, JPEG, GIF, WEBP, PDF)             |
+| `node_ids` | list[str] | No       | Figma-only: specific node IDs to parse (defaults to all top-level frames) |
+
 
 **Auto-detection logic:**
 
@@ -130,16 +132,19 @@ Adds `INPUT_TYPE = "design"` alongside existing `"conversational"` and `"documen
 
 **Input routing:**
 
-| PM provides | INPUT_TYPE | Action |
-|-------------|------------|--------|
-| Text in chat | `"conversational"` | Existing behavior (unchanged) |
-| File path to a PRD/doc | `"document"` | Existing behavior + scan for embedded design refs |
-| Figma URL or image path | `"design"` | Call `parse_design(source)`, store result |
-| Doc with embedded Figma URLs/images | `"document"` | Read doc, call `parse_design` on each ref, set `HAS_DESIGN_ASSETS = true`, merge |
+
+| PM provides                         | INPUT_TYPE         | Action                                                                           |
+| ----------------------------------- | ------------------ | -------------------------------------------------------------------------------- |
+| Text in chat                        | `"conversational"` | Existing behavior (unchanged)                                                    |
+| File path to a PRD/doc              | `"document"`       | Existing behavior + scan for embedded design refs                                |
+| Figma URL or image path             | `"design"`         | Call `parse_design(source)`, store result                                        |
+| Doc with embedded Figma URLs/images | `"document"`       | Read doc, call `parse_design` on each ref, set `HAS_DESIGN_ASSETS = true`, merge |
+
 
 **Hybrid mode detection:**
 
 When `INPUT_TYPE = "document"`, the agent scans the document for:
+
 - Figma URLs matching `figma.com/file/` or `figma.com/design/`
 - Image references (markdown `![](path)` or bare file paths ending in image extensions)
 
@@ -160,10 +165,12 @@ When `INPUT_TYPE = "design"` or `HAS_DESIGN_ASSETS = true`:
 
 **New internal state variables:**
 
-| Variable | Initial | Description |
-|----------|---------|-------------|
-| `HAS_DESIGN_ASSETS` | false | Whether design files were found alongside text input |
-| `DESIGN_SOURCES` | [] | List of parsed design outputs (from `parse_design` calls) |
+
+| Variable            | Initial | Description                                               |
+| ------------------- | ------- | --------------------------------------------------------- |
+| `HAS_DESIGN_ASSETS` | false   | Whether design files were found alongside text input      |
+| `DESIGN_SOURCES`    | []      | List of parsed design outputs (from `parse_design` calls) |
+
 
 ### Unchanged Components
 
@@ -173,23 +180,25 @@ Steps 2.5 through 8 (confidence scoring, validation, PM review, Jira creation, p
 
 ## Error Handling
 
-| Scenario | Behavior |
-|----------|----------|
+
+| Scenario                                | Behavior                                                                                                                                                                           |
+| --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Figma URL but `FIGMA_API_TOKEN` not set | Return `{"ok": false, "error": "FIGMA_API_TOKEN not configured. Set it in .env to use Figma integration."}`. Agent tells PM to configure the token or provide screenshots instead. |
-| Figma API 403 (no access) | Return error. Agent suggests PM check file sharing permissions or export screenshots. |
-| Figma API 404 (file not found) | Return error. Agent asks PM to verify the URL. |
-| Figma API 429 (rate limit) | Retry with backoff, max 3 retries. Same pattern as `JiraClient`. |
-| Image file not found | Return `{"ok": false, "error": "File not found: <path>"}`. Agent asks PM to verify path. |
-| Unsupported file format | Return `{"ok": false, "error": "Unsupported format: .<ext>. Supported: png, jpg, jpeg, gif, webp, pdf"}` |
-| Image file too large (>10MB) | Return error suggesting PM resize or crop. |
-| Figma file has no frames | Return `{"ok": true, "screens": []}` with warning. Agent tells PM the file appears empty. |
-| Hybrid doc scan finds broken image refs | Log which refs failed, continue with working ones, report gaps to PM. |
+| Figma API 403 (no access)               | Return error. Agent suggests PM check file sharing permissions or export screenshots.                                                                                              |
+| Figma API 404 (file not found)          | Return error. Agent asks PM to verify the URL.                                                                                                                                     |
+| Figma API 429 (rate limit)              | Retry with backoff, max 3 retries. Same pattern as `JiraClient`.                                                                                                                   |
+| Image file not found                    | Return `{"ok": false, "error": "File not found: <path>"}`. Agent asks PM to verify path.                                                                                           |
+| Unsupported file format                 | Return `{"ok": false, "error": "Unsupported format: .<ext>. Supported: png, jpg, jpeg, gif, webp, pdf"}`                                                                           |
+| Image file too large (>10MB)            | Return error suggesting PM resize or crop.                                                                                                                                         |
+| Figma file has no frames                | Return `{"ok": true, "screens": []}` with warning. Agent tells PM the file appears empty.                                                                                          |
+| Hybrid doc scan finds broken image refs | Log which refs failed, continue with working ones, report gaps to PM.                                                                                                              |
+
 
 ---
 
 ## Configuration
 
-**`.env.example` addition:**
+`**.env.example` addition:**
 
 ```
 # Optional: Figma API token for design file parsing
@@ -208,25 +217,24 @@ The token is optional. Without it, Figma URL input returns an error directing th
 Added to `mcp/tests/` (new file `test_design.py` or appended to `test_jira.py`):
 
 1. **FigmaClient tests** (mocked HTTP):
-   - URL parsing: extract file key from `figma.com/file/ABC123/...`, `figma.com/design/ABC123/...`, URLs with node query params
-   - Node tree flattening: nested Figma document → flat screen/component list
-   - Error cases: missing token, 403, 404, 429 retry behavior
-
+  - URL parsing: extract file key from `figma.com/file/ABC123/...`, `figma.com/design/ABC123/...`, URLs with node query params
+  - Node tree flattening: nested Figma document → flat screen/component list
+  - Error cases: missing token, 403, 404, 429 retry behavior
 2. **Image handling tests**:
-   - Base64 encoding of a small test image
-   - Metadata extraction (dimensions, format)
-   - File-not-found error
-   - Unsupported format error
-   - File size limit enforcement
-
+  - Base64 encoding of a small test image
+  - Metadata extraction (dimensions, format)
+  - File-not-found error
+  - Unsupported format error
+  - File size limit enforcement
 3. **Auto-detection tests**:
-   - Figma URL correctly routes to FigmaClient
-   - Image path correctly routes to image handler
-   - Unknown input returns helpful error
+  - Figma URL correctly routes to FigmaClient
+  - Image path correctly routes to image handler
+  - Unknown input returns helpful error
 
 ### YAML Test Scenario
 
 New scenario `design_input_figma.yaml` in `skills/jira-pm/tests/scenarios/`:
+
 - Exercises full design-to-Jira flow
 - Uses mocked Figma API response
 - Asserts `parse_design` tool is called
@@ -240,11 +248,14 @@ New scenario `design_input_figma.yaml` in `skills/jira-pm/tests/scenarios/`:
 
 ## File Changes Summary
 
-| File | Change |
-|------|--------|
-| `mcp/jira.py` | Add `FigmaClient` class, `parse_design` MCP tool, image reading helper |
-| `skills/jira-pm/SKILL.md` | Add `"design"` input type, hybrid mode, `HAS_DESIGN_ASSETS`/`DESIGN_SOURCES` state vars, design-aware decomposition in Step 2 |
-| `.env.example` | Add `FIGMA_API_TOKEN` |
-| `mcp/tests/test_design.py` | Unit tests for FigmaClient, image handling, auto-detection |
-| `skills/jira-pm/tests/scenarios/design_input_figma.yaml` | YAML test scenario for design-to-Jira flow |
-| `skills/jira-pm/tests/fixtures/sample-figma-response.json` | Figma API mock fixture |
+
+| File                                                       | Change                                                                                                                        |
+| ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `mcp/jira.py`                                              | Add `FigmaClient` class, `parse_design` MCP tool, image reading helper                                                        |
+| `skills/jira-pm/SKILL.md`                                  | Add `"design"` input type, hybrid mode, `HAS_DESIGN_ASSETS`/`DESIGN_SOURCES` state vars, design-aware decomposition in Step 2 |
+| `.env.example`                                             | Add `FIGMA_API_TOKEN`                                                                                                         |
+| `mcp/tests/test_design.py`                                 | Unit tests for FigmaClient, image handling, auto-detection                                                                    |
+| `skills/jira-pm/tests/scenarios/design_input_figma.yaml`   | YAML test scenario for design-to-Jira flow                                                                                    |
+| `skills/jira-pm/tests/fixtures/sample-figma-response.json` | Figma API mock fixture                                                                                                        |
+
+

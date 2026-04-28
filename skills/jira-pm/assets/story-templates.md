@@ -23,6 +23,12 @@ Only include if genuinely helpful — not boilerplate.]
 ### Dependencies
 [Other stories this depends on, or "None"]
 
+### Design Reference
+[Only include when the story was informed by a design asset (Figma frame or screenshot).
+Format: `Source: <filename> — <specific UI components visible that map to this story's scope>`
+Example: `Source: screenshot-2-20.png — Signal card header band (category badge, company name, action icons)`
+Omit this section entirely if no design asset applies.]
+
 ---
 
 ## Story Template Rules

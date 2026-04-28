@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.10"
-# dependencies = ["fastmcp", "requests"]
+# dependencies = ["fastmcp", "requests", "python-dotenv"]
 # ///
 """Jira Cloud MCP server – wraps Jira REST API v3 via FastMCP."""
 
@@ -14,7 +14,10 @@ from pathlib import Path
 from typing import Any
 
 import requests
+from dotenv import load_dotenv
 from fastmcp import FastMCP
+
+load_dotenv(Path(__file__).parent.parent / ".env")
 
 mcp = FastMCP("jira")
 
@@ -760,6 +763,61 @@ def delete_issue(issue_key: str) -> dict[str, Any]:
         "issue_key": issue_key,
         "message": f"Issue {issue_key} deleted successfully",
     }
+
+
+@mcp.tool()
+def attach_file(issue_key: str, file_path: str) -> dict[str, Any]:
+    """Attach a local file to an existing Jira issue.
+
+    Args:
+        issue_key: The issue key (e.g. ``"PROJ-123"``).
+        file_path: Absolute or relative path to the local file to attach.
+
+    Returns:
+        ``{"ok": True, "issue_key": "...", "file_name": "...", "attachment_id": "..."}``
+    """
+    client = _get_client()
+    path = Path(file_path)
+    if not path.exists():
+        return {"ok": False, "error": f"File not found: {file_path}"}
+
+    url = f"{client.base_url}/rest/api/3/issue/{issue_key}/attachments"
+    # Attachment endpoint requires X-Atlassian-Token: no-check to bypass XSRF.
+    # Use a bare request (not the JSON session) so multipart Content-Type is set correctly.
+    headers = {"X-Atlassian-Token": "no-check", "Accept": "application/json"}
+
+    for attempt in range(_MAX_RETRIES):
+        with path.open("rb") as fh:
+            resp = requests.post(
+                url,
+                auth=(client.email, client.token),
+                headers=headers,
+                files={"file": (path.name, fh)},
+            )
+
+        if resp.status_code == 429:
+            if attempt < _MAX_RETRIES - 1:
+                time.sleep(_BACKOFF_BASE * (2**attempt))
+                continue
+            return {"ok": False, "error": "Rate limited after max retries"}
+
+        if resp.ok:
+            data = resp.json()
+            first = data[0] if data else {}
+            return {
+                "ok": True,
+                "issue_key": issue_key,
+                "file_name": path.name,
+                "attachment_id": first.get("id", ""),
+            }
+
+        try:
+            detail = resp.json()
+        except Exception:
+            detail = resp.text
+        return {"ok": False, "error": f"{resp.status_code}: {detail}"}
+
+    return {"ok": False, "error": "Max retries exceeded"}
 
 
 @mcp.tool()
